@@ -2,6 +2,9 @@
 # Tests for clean.sh. Builds throwaway crates in a temp dir.
 set -u
 
+# Never let fixtures touch the caller's shared build dir.
+unset CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CDPATH
+
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/clean.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -53,6 +56,23 @@ check "t4 one crate only" grep -q '^cleaned 1, skipped 0, failed 0$' <<<"$out"
 check "t5 bad root exit 2" [ $rc -eq 2 ]
 "$SCRIPT" a b >/dev/null 2>&1; rc=$?
 check "t5 two args exit 2" [ $rc -eq 2 ]
+
+# t6: CARGO_TARGET_DIR set: clean each crate's own target/, never the shared dir
+r="$tmp/t6"; mkdir -p "$r" "$tmp/shared"; touch "$tmp/shared/keep"
+mkcrate "$r/b"; build "$r/b"
+out=$(CARGO_TARGET_DIR="$tmp/shared" "$SCRIPT" "$r" 2>"$tmp/t6.err"); rc=$?
+check "t6 exit 0"           [ $rc -eq 0 ]
+check "t6 b/target cleaned" [ ! -d "$r/b/target" ]
+check "t6 shared untouched" [ -f "$tmp/shared/keep" ]
+check "t6 warns"            grep -q 'CARGO_TARGET_DIR' "$tmp/t6.err"
+
+# t7: exported CDPATH with a relative ROOT
+r="$tmp/t7"; mkdir -p "$r"
+mkcrate "$r/a"; build "$r/a"
+out=$(cd "$tmp" && CDPATH=.:/nonexistent "$SCRIPT" t7); rc=$?
+check "t7 exit 0"    [ $rc -eq 0 ]
+check "t7 cleaned"   [ ! -d "$r/a/target" ]
+check "t7 summary"   grep -q '^cleaned 1, skipped 0, failed 0$' <<<"$out"
 
 echo "$fails failure(s)"
 [ "$fails" -eq 0 ]

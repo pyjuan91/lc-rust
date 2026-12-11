@@ -4,6 +4,15 @@
 # Exit: 0 all ok, 1 some crate failed, 2 usage error.
 set -euo pipefail
 
+# CDPATH makes `cd` echo the path, which corrupts $(cd ... && pwd).
+unset CDPATH
+# This script cleans each crate's own target/. With a shared target dir set,
+# `cargo clean` would wipe that dir instead, so drop it and say so.
+if [ -n "${CARGO_TARGET_DIR:-}${CARGO_BUILD_TARGET_DIR:-}" ]; then
+    echo "warning: ignoring CARGO_TARGET_DIR/CARGO_BUILD_TARGET_DIR; only per-crate target/ dirs are cleaned" >&2
+    unset CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
+fi
+
 if [ $# -gt 1 ]; then
     echo "usage: $0 [ROOT]" >&2
     exit 2
